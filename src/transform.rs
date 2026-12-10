@@ -90,17 +90,11 @@ pub struct TransformOptions {
     /// For LUT transforms, this preference applies only to integer samples.
     /// Floating-point samples always use floating-point grids to preserve their range.
     pub prefer_fixed_point: bool,
-    /// Interpolation method for 3D LUT
+    /// Interpolation method for profile LUTs.
     ///
-    /// This parameter has no effect on LAB/XYZ interpolation and scene linear RGB.
-    ///
-    /// Technically, it should be assumed to perform cube dividing interpolation:
-    /// - Source colorspace is gamma-encoded (discards scene linear RGB and XYZ).
-    /// - Colorspace is uniform.
-    /// - Colorspace has linear scaling (discards LAB).
-    /// - Interpolation doesn't shift hues (discards LAB).
-    ///
-    /// For LAB, XYZ and scene linear RGB `trilinear/quadlinear` always in force.
+    /// For direct four-ink float transforms from a lut8Type or lut16Type table,
+    /// tetrahedral interpolation uses the last three axes for the tetrahedra
+    /// and interpolates between them on the first.
     pub interpolation_method: InterpolationMethod,
     /// Barycentric weights scale.
     ///
@@ -2286,7 +2280,7 @@ mod tests {
             num_output_table_entries: 3,
             input_table: LutStore::Store16(input_curve.repeat(3)),
             clut_table: LutStore::Store16(clut),
-            output_table: LutStore::Store16(vec![0, 32768, 65535].repeat(3)),
+            output_table: LutStore::Store16([0, 32768, 65535].repeat(3)),
             lut_type: LutType::Lut16,
         };
         let source = ColorProfile {
@@ -2302,7 +2296,7 @@ mod tests {
             lut_b_to_a_perceptual: Some(LutWarehouse::Lut(LutDataType {
                 matrix: Matrix3d::IDENTITY,
                 num_input_table_entries: 3,
-                input_table: LutStore::Store16(vec![0, 32768, 65535].repeat(3)),
+                input_table: LutStore::Store16([0, 32768, 65535].repeat(3)),
                 ..lut
             })),
             ..ColorProfile::default()
@@ -2416,12 +2410,14 @@ mod tests {
             unreachable!();
         };
         lut.clut_table = LutStore::Store16(
-            clut.chunks_exact(3)
+            clut.as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|point| [point[0], point[1], point[2], 0])
                 .collect(),
         );
         lut.num_output_channels = 4;
-        lut.output_table = LutStore::Store16(vec![0, 32768, 65535].repeat(4));
+        lut.output_table = LutStore::Store16([0, 32768, 65535].repeat(4));
         dest.color_space = DataColorSpace::Cmyk;
         let dest = ColorProfile::new_from_slice(&dest.encode().unwrap()).unwrap();
         let transform = source

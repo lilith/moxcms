@@ -98,7 +98,7 @@ use crate::trc::ToneCurveEvaluator;
 
 #[cfg(feature = "extended_range")]
 pub(crate) struct XyzToRgbStageExtended<T: Clone> {
-    pub(crate) gamma_evaluator: Box<dyn ToneCurveEvaluator>,
+    pub(crate) gamma_evaluator: Box<dyn ToneCurveEvaluator + Send + Sync>,
     pub(crate) matrices: Vec<Matrix3f>,
     pub(crate) phantom_data: PhantomData<T>,
 }
@@ -281,7 +281,7 @@ pub(crate) fn inverse_lut_rgb_xyz_stage<
 >(
     dest: &ColorProfile,
     options: TransformOptions,
-) -> Result<Box<dyn InPlaceStage>, CmsError>
+) -> Result<Box<dyn InPlaceStage + Send + Sync>, CmsError>
 where
     f32: AsPrimitive<T>,
     u32: AsPrimitive<T>,
@@ -289,7 +289,7 @@ where
     #[cfg(feature = "extended_range")]
     if !T::FINITE
         && options.allow_extended_range_rgb_xyz
-        && let Some(extended_gamma) = dest.try_extended_gamma_evaluator()
+        && let Some(extended_gamma) = dest.extended_gamma_evaluator(options.allow_use_cicp_transfer)
     {
         let xyz_to_rgb = dest.rgb_to_xyz_matrix().inverse();
 

@@ -67,6 +67,7 @@ impl KatanaIntermediateStage<f32> for KatanaMatrixStage {
     }
 }
 
+#[cfg(feature = "any_to_any")]
 pub(crate) fn katana_pcs_lab_v4_to_v2(
     profile: &ColorProfile,
     intent: RenderingIntent,

@@ -778,6 +778,31 @@ impl Hypercube<'_> {
         w0.neg_mla(w0, T::from(rw)).mla(w1, T::from(rw))
     }
 
+    /// Interpolates the first axis between tetrahedra over the other three axes.
+    #[cfg(feature = "options")]
+    pub(crate) fn tetra_first_axis_vec3(&self, c: f32, m: f32, y: f32, k: f32) -> Vector3f {
+        let [c_grid, m_grid, y_grid, k_grid] = self.grid_size;
+        let slab = usize::from(m_grid) * usize::from(y_grid) * usize::from(k_grid) * 3;
+        let position = c.clamp(0.0, 1.0) * f32::from(c_grid - 1);
+        let lower = position as usize;
+        let upper = (lower + 1).min(usize::from(c_grid - 1));
+        let at_slab = |index: usize| {
+            Cube {
+                array: &self.array[index * slab..][..slab],
+                grid_size: [m_grid, y_grid, k_grid],
+                x_stride: u32::from(y_grid) * u32::from(k_grid),
+                y_stride: u32::from(k_grid),
+            }
+            .tetra_vec3(m, y, k)
+        };
+        let first = at_slab(lower);
+        let second = at_slab(upper);
+        let fraction = position - lower as f32;
+        Vector3f {
+            v: std::array::from_fn(|i| first.v[i] + (second.v[i] - first.v[i]) * fraction),
+        }
+    }
+
     #[cfg(feature = "options")]
     #[cfg_attr(docsrs, doc(cfg(feature = "options")))]
     #[inline]

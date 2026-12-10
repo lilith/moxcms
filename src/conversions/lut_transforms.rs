@@ -398,12 +398,19 @@ use crate::conversions::LutBarycentricReduction;
 #[cfg(all(target_arch = "x86_64", feature = "avx_luts"))]
 use crate::conversions::avx::AvxLut4x3Factory;
 use crate::conversions::bpc::{TransformDirection, compensate_bpc_in_lut};
+#[cfg(any(
+    feature = "any_to_any",
+    feature = "extended_range",
+    feature = "options"
+))]
+use crate::conversions::katana::{
+    Katana, KatanaStageLabToXyz, katana_pcs_lab_v2_to_v4, katana_prepare_inverse_lut_rgb_xyz,
+};
 #[cfg(feature = "any_to_any")]
 use crate::conversions::katana::{
-    Katana, KatanaDefaultIntermediate, KatanaInitialStage, KatanaPostFinalizationStage,
-    KatanaStageLabToXyz, KatanaStageXyzToLab, katana_create_rgb_lin_lut, katana_pcs_lab_v2_to_v4,
-    katana_pcs_lab_v4_to_v2, katana_prepare_inverse_lut_rgb_xyz, multi_dimensional_3x3_to_device,
-    multi_dimensional_3x3_to_pcs, multi_dimensional_4x3_to_pcs,
+    KatanaDefaultIntermediate, KatanaInitialStage, KatanaPostFinalizationStage,
+    KatanaStageXyzToLab, katana_create_rgb_lin_lut, katana_pcs_lab_v4_to_v2,
+    multi_dimensional_3x3_to_device, multi_dimensional_3x3_to_pcs, multi_dimensional_4x3_to_pcs,
 };
 use crate::conversions::mab4x3::prepare_mab_4x3;
 use crate::conversions::mba3x4::prepare_mba_3x4;
@@ -441,6 +448,19 @@ make_transform_4x3_fn!(make_transformer_4x3, NeonLut4x3Factory);
 enum PcsToDevice {
     Rgb(Box<dyn InPlaceStage>),
     Lut(Box<dyn Stage>),
+}
+
+#[cfg(any(feature = "extended_range", feature = "options"))]
+fn use_direct_float_lut(options: TransformOptions) -> bool {
+    #[cfg(feature = "extended_range")]
+    if options.allow_extended_range_rgb_xyz {
+        return true;
+    }
+    #[cfg(feature = "options")]
+    if options.interpolation_method == InterpolationMethod::Tetrahedral {
+        return true;
+    }
+    false
 }
 
 /// The 4-ink grid of [`make_lut_transform`] made a plane of the last ink at a time, for a lut8/lut16
@@ -597,6 +617,35 @@ where
         }
         if dest.pcs != DataColorSpace::Lab && dest.pcs != DataColorSpace::Xyz {
             return Err(CmsError::UnsupportedProfileConnection);
+        }
+
+        // Evaluate the input curves and original CLUT at the actual sample.
+        // A fused grid interpolates across both CLUT boundaries and the RGB transfer curve.
+        #[cfg(any(feature = "extended_range", feature = "options"))]
+        if !T::FINITE
+            && source.color_space == DataColorSpace::Cmyk
+            && dest.color_space == DataColorSpace::Rgb
+            && dest.pcs == DataColorSpace::Xyz
+            && dest.is_matrix_shaper()
+            && !dest.has_pcs_to_device_lut()
+            && use_direct_float_lut(options)
+            && let Some(LutWarehouse::Lut(lut)) = source.get_device_to_pcs(options.rendering_intent)
+        {
+            let mut stages = vec![katana_pcs_lab_v2_to_v4(source, options.rendering_intent)];
+            if source.pcs == DataColorSpace::Lab {
+                stages.push(Box::new(KatanaStageLabToXyz::default()));
+            }
+            let output = katana_prepare_inverse_lut_rgb_xyz::<T, BIT_DEPTH, GAMMA_LUT>(
+                dest, dst_layout, options,
+            )?;
+            stages.extend(output.stages);
+            return Ok(Arc::new(Katana {
+                initial_stage: katana_input_stage_lut_4x3::<T>(lut, options, BIT_DEPTH)?,
+                final_stage: output.final_stage,
+                stages,
+                // RGB final stages already write opaque alpha for a four-ink input.
+                post_finalization: Vec::new(),
+            }));
         }
 
         const GRID_SIZE: usize = 17;

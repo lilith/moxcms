@@ -52,7 +52,14 @@ mod bpc;
 mod gray2rgb;
 mod gray2rgb_extended;
 mod interpolator;
-#[cfg(feature = "any_to_any")]
+#[cfg(all(
+    feature = "lut",
+    any(
+        feature = "any_to_any",
+        feature = "extended_range",
+        feature = "options"
+    )
+))]
 mod katana;
 mod lut3x3;
 mod lut3x4;

@@ -27,7 +27,11 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #![cfg(feature = "lut")]
-#[cfg(feature = "any_to_any")]
+#[cfg(any(
+    feature = "any_to_any",
+    feature = "extended_range",
+    feature = "options"
+))]
 use crate::conversions::katana::KatanaInitialStage;
 use crate::err::try_vec;
 use crate::profile::LutDataType;
@@ -130,7 +134,11 @@ macro_rules! define_lut4_dispatch {
     };
 }
 
-#[cfg(feature = "any_to_any")]
+#[cfg(any(
+    feature = "any_to_any",
+    feature = "extended_range",
+    feature = "options"
+))]
 impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaLut4x3<T> {
     fn to_pcs_impl<Fetch: Fn(f32, f32, f32, f32) -> Vector3f>(
         &self,
@@ -174,7 +182,11 @@ impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaLut4x3<T> {
     }
 }
 
-#[cfg(feature = "any_to_any")]
+#[cfg(any(
+    feature = "any_to_any",
+    feature = "extended_range",
+    feature = "options"
+))]
 impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaInitialStage<f32, T>
     for KatanaLut4x3<T>
 {
@@ -185,6 +197,10 @@ impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaInitialStage<f32
         let l_tbl = Hypercube::new(&self.clut, self.grid_size as usize, 3)?;
 
         match self.interpolation_method {
+            #[cfg(feature = "options")]
+            InterpolationMethod::Tetrahedral if !T::FINITE => {
+                self.to_pcs_impl(input, |c, m, y, k| l_tbl.tetra_first_axis_vec3(c, m, y, k))
+            }
             #[cfg(feature = "options")]
             InterpolationMethod::Tetrahedral => {
                 self.to_pcs_impl(input, |x, y, z, w| l_tbl.tetra_vec3(x, y, z, w))
@@ -207,6 +223,14 @@ impl<T: Copy + PointeeSizeExpressible + AsPrimitive<f32>> KatanaInitialStage<f32
 define_lut4_dispatch!(Lut4x3);
 
 fn make_lut_4x3(lut: &LutDataType, options: TransformOptions) -> Result<Lut4x3, CmsError> {
+    if lut.num_input_channels != 4
+        || lut.num_output_channels != 3
+        || lut.num_clut_grid_points == 0
+        || lut.num_input_table_entries == 0
+        || lut.num_output_table_entries == 0
+    {
+        return Err(CmsError::UnsupportedProfileConnection);
+    }
     // There is 4 possible cases:
     // - All curves are non-linear
     // - Linearization curves are non-linear, but gamma is linear
@@ -286,7 +310,11 @@ pub(crate) fn stage_lut_4x3(
     Ok(Box::new(transform))
 }
 
-#[cfg(feature = "any_to_any")]
+#[cfg(any(
+    feature = "any_to_any",
+    feature = "extended_range",
+    feature = "options"
+))]
 pub(crate) fn katana_input_stage_lut_4x3<
     T: Copy + PointeeSizeExpressible + AsPrimitive<f32> + Send + Sync,
 >(

@@ -1221,7 +1221,16 @@ impl ColorProfile {
     pub(crate) fn try_extended_gamma_evaluator(
         &self,
     ) -> Option<Box<dyn ToneCurveEvaluator + Send + Sync>> {
-        if let Some(tc) = self.cicp.as_ref().map(|c| c.transfer_characteristics)
+        self.extended_gamma_evaluator(true)
+    }
+
+    #[cfg(feature = "extended_range")]
+    pub(crate) fn extended_gamma_evaluator(
+        &self,
+        use_cicp: bool,
+    ) -> Option<Box<dyn ToneCurveEvaluator + Send + Sync>> {
+        if use_cicp
+            && let Some(tc) = self.cicp.as_ref().map(|c| c.transfer_characteristics)
             && tc.has_transfer_curve()
         {
             return Some(Box::new(ToneCurveCicpEvaluator {

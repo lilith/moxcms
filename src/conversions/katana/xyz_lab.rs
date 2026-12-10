@@ -26,9 +26,11 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::CmsError;
 use crate::conversions::katana::KatanaIntermediateStage;
 use crate::conversions::xyz_lab::clamped_pcs_lab;
-use crate::{CmsError, Lab, Xyz};
+#[cfg(feature = "any_to_any")]
+use crate::{Lab, Xyz};
 
 #[derive(Default)]
 pub(crate) struct KatanaStageLabToXyz {}
@@ -47,8 +49,10 @@ impl KatanaIntermediateStage<f32> for KatanaStageLabToXyz {
 }
 
 #[derive(Default)]
+#[cfg(feature = "any_to_any")]
 pub(crate) struct KatanaStageXyzToLab {}
 
+#[cfg(feature = "any_to_any")]
 impl KatanaIntermediateStage<f32> for KatanaStageXyzToLab {
     fn stage(&self, input: &mut Vec<f32>) -> Result<Vec<f32>, CmsError> {
         for dst in input.as_chunks_mut::<3>().0 {
